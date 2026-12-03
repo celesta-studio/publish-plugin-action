@@ -71,3 +71,45 @@ jobs:
           archives: ${{ runner.temp }}/e2e/archives
           attestation: ${{ steps.attest.outputs.bundle-path }}
           dry-run: true
+
+  # The whole action, from this checkout: it attests, then publishes through
+  # $/publish to a stand-in registry on the runner, with a real OIDC token.
+  # Nothing reaches the real registry.
+  e2e-whole:
+    name: The whole action against a stand-in registry
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a plugin folder
+        run: node test/e2e/make-fixture.ts e2e --no-bundle
+      - name: Start the stand-in registry
+        run: |
+          nohup node test/e2e/registry-stub.ts 8787 "$RUNNER_TEMP/report.json" > "$RUNNER_TEMP/stub.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if grep -q listening "$RUNNER_TEMP/stub.log"; then exit 0; fi
+            sleep 0.2
+          done
+          cat "$RUNNER_TEMP/stub.log"
+          exit 1
+      - uses: ./
+        with:
+          archives: e2e/archives
+          registry: http://127.0.0.1:8787
+          audience: https://publish-plugin-action.invalid
+      - name: Check what the stand-in registry was sent
+        run: |
+          cat "$RUNNER_TEMP/report.json"
+          jq -e '
+            .method == "POST" and .path == "/api/v1/publish"
+            and (.contentLength | tonumber) == .received
+            and .audience == "https://publish-plugin-action.invalid"
+            and .userAgent == "celesta-publish-plugin-action"
+            and .parts == ["manifest", "archive:any", "attestation:any", "archive:linux-x86_64", "attestation:linux-x86_64"]
+          ' "$RUNNER_TEMP/report.json"
