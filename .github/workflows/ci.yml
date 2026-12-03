@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, types and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm test
+
+  # The publish action as a workflow runs it: the runner's own Node.js 24
+  # on the .ts sources, with nothing installed. A dry run, so nothing is
+  # sent and no OIDC token is asked for.
+  e2e:
+    name: Dry run on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a plugin folder and a bundle
+        shell: bash
+        run: node test/e2e/make-fixture.ts "$RUNNER_TEMP/e2e"
+      - uses: ./publish
+        with:
+          archives: ${{ runner.temp }}/e2e/archives
+          attestation: ${{ runner.temp }}/e2e/bundle.json
+          dry-run: true
+
+  # The same dry run with a bundle actions/attest-build-provenance made, so
+  # the bundle this action reads is a real one. Not on pull requests: a
+  # fork's run cannot sign.
+  e2e-attested:
+    name: Dry run with a real attestation
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a plugin folder
+        run: node test/e2e/make-fixture.ts "$RUNNER_TEMP/e2e" --no-bundle
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/e2e/archives/*/*.zip
+      - uses: ./publish
+        with:
+          archives: ${{ runner.temp }}/e2e/archives
+          attestation: ${{ steps.attest.outputs.bundle-path }}
+          dry-run: true

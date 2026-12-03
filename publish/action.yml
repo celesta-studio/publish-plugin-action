@@ -1,0 +1,32 @@
+name: Publish a Celesta plugin (with an attestation you made)
+description: >-
+  Publishes plugin archives to registry.celesta.studio with a Sigstore bundle
+  made earlier in the job. Most workflows want the action at this
+  repository's root, which makes the attestation too.
+
+inputs:
+  archives:
+    description: >-
+      Folder with one folder per plugin id, each holding one <target>.zip per
+      target.
+    required: true
+  attestation:
+    description: >-
+      Path of the Sigstore bundle that names every archive as a subject: the
+      bundle-path output of actions/attest-build-provenance.
+    required: true
+  registry:
+    description: Registry URL.
+    default: https://registry.celesta.studio
+  audience:
+    description: Audience of the OIDC token. Defaults to the registry URL.
+    default: ''
+  dry-run:
+    description: >-
+      Check the archives and the bundle, and send nothing. Needs no
+      id-token permission.
+    default: 'false'
+
+runs:
+  using: node24
+  main: ../src/main.ts
