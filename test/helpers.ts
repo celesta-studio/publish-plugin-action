@@ -91,3 +91,9 @@ export function makeZip(files: Record<string, string | Uint8Array>, options: { d
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
 }
+
+/** The URL a `fetch` call names. */
+export function urlOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}

@@ -1,6 +1,10 @@
-/** What a caught value says. */
+/**
+ * What a caught value says, with its causes: `fetch` reports "fetch failed"
+ * and keeps the reason in `cause`.
+ */
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return String(error);
+  return error.cause === undefined ? error.message : `${error.message}: ${messageOf(error.cause)}`;
 }
 
 /** Something that stops a publish, with what the registry said, if it said anything. */
