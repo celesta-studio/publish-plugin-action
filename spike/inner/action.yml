@@ -1,0 +1,5 @@
+name: Spike inner
+description: Prints which commit's code ran
+runs:
+  using: node24
+  main: main.ts

@@ -1,0 +1,17 @@
+{
+  "name": "publish-plugin-action",
+  "private": true,
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "packageManager": "pnpm@12.17.0",
+  "scripts": {
+    "lint": "oxlint --type-aware --type-check",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "vitest": "5.1.2"
+  }
+}
