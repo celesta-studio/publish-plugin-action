@@ -84,7 +84,7 @@ test('a failed plugin does not stop the others', async () => {
   await expect(run(inputs, deps)).resolves.toBe(1);
   expect(posted).toEqual(['a', 'b']);
   expect(lines).toContain('::error title=a 1.0.0 was not published::403');
-  expect(lines).toContain('{"error":"not_owner"}');
+  expect(lines.join('\n')).toContain('{"error":"not_owner"}');
   const summary = readFileSync(summaryFile, 'utf8');
   expect(summary).toContain('| `a` | `1.0.0` | `any` | failed: 403 |');
   expect(summary).toContain('{"error":"not_owner"}');
@@ -149,4 +149,42 @@ test('without a summary file the table is only logged', async () => {
   delete deps.summaryFile;
   await expect(run(inputs, deps)).resolves.toBe(0);
   expect(lines.join('\n')).toContain('## Registry publish');
+});
+
+/** Every line the runner would read as a workflow command: those outside a stop-commands pair. */
+function commands(lines: string[]): string[] {
+  const read: string[] = [];
+  let end: string | undefined;
+  for (const line of lines.join('\n').split('\n')) {
+    if (end !== undefined) {
+      if (line === end) end = undefined;
+    } else if (line.startsWith('::stop-commands::')) {
+      end = `::${line.slice('::stop-commands::'.length)}::`;
+    } else if (line.startsWith('::')) {
+      read.push(line);
+    }
+  }
+  return read;
+}
+
+test("the registry's text cannot give the runner a command", async () => {
+  const { inputs, summaryFile } = project();
+  const hostile = '::add-mask::published\n::error::forged';
+  const { deps, lines } = fake([{ status: 403, text: hostile }, { status: 201, text: hostile }], summaryFile);
+  await run(inputs, deps);
+  expect(lines.join('\n')).toContain('::error::forged');
+  expect(commands(lines)).toEqual(['::error title=a 1.0.0 was not published::403']);
+});
+
+test("a manifest's text cannot give the runner a command", async () => {
+  const root = writeTree({
+    'archives/a/any.zip': makeZip({ 'celesta-plugin.json': JSON.stringify({ id: 'a', version: '1\n::error::forged' }) }),
+  });
+  const zip = makeZip({ 'celesta-plugin.json': JSON.stringify({ id: 'a', version: '1\n::error::forged' }) });
+  const tree = writeTree({ 'bundle.json': makeBundle([sha256(zip)]) });
+  const { deps, lines } = fake([{ status: 409, text: '{"error":"version_exists"}' }], '');
+  delete deps.summaryFile;
+  const inputs: Inputs = { archives: join(root, 'archives'), attestation: join(tree, 'bundle.json'), registry: 'https://r.example', audience: 'a', dryRun: false };
+  await run(inputs, deps);
+  expect(commands(lines)).toEqual(['::notice title=a 1%0A%3A%3Aerror%3A%3Aforged::already in the registry (409 version_exists), skipped']);
 });

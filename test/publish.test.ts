@@ -98,7 +98,9 @@ test("a gateway's HTML is retried", async () => {
     { status: 201, text: 'ok' },
   ]);
   await expect(publish(registry, registry, body, contentType, deps)).resolves.toEqual({ result: 'published', text: 'ok' });
-  expect(lines).toEqual(['Attempt 1 got 502: <html>Bad Gateway</html>; retrying with a new token']);
+  expect(lines[0]).toBe('Attempt 1 got 502; retrying with a new token');
+  expect(lines[1]).toContain('<html>Bad Gateway</html>');
+  expect(lines).toHaveLength(2);
 });
 
 test('retries stop', async () => {
@@ -120,7 +122,8 @@ test('no answer three times fails as no answer', async () => {
   const error = await failure(publish(registry, registry, body, contentType, deps));
   expect(error.message).toBe('no answer');
   expect(error.body).toBe('fetch failed');
-  expect(lines[0]).toBe('Attempt 1 got no answer: fetch failed; retrying with a new token');
+  expect(lines[0]).toBe('Attempt 1 got no answer; retrying with a new token');
+  expect(lines[1]).toContain('fetch failed');
 });
 
 test('version_exists after a retry fails', async () => {
@@ -137,7 +140,7 @@ test('the token is in no log line', async () => {
     { status: 201, text: 'ok' },
   ]);
   await publish(registry, registry, body, contentType, deps);
-  expect(lines).toHaveLength(1);
+  expect(lines).toHaveLength(2);
   expect(lines.join('\n')).not.toMatch(/t1|t2/);
 });
 
@@ -209,4 +212,44 @@ test('the real fetch sends a Content-Length', async () => {
   } finally {
     server.close();
   }
+});
+
+test('a redirect is an answer, and is not followed', async () => {
+  const { createServer } = await import('node:http');
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url}`);
+    request.resume();
+    request.on('end', () => {
+      if (request.url === '/api/v1/publish') response.writeHead(302, { location: '/elsewhere' }).end('moved');
+      else response.writeHead(200).end('ok');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const answer = await send(`http://127.0.0.1:${address.port}/api/v1/publish`, 't', body, contentType);
+    expect(answer).toEqual({ status: 302, text: 'moved' });
+    expect(requests).toEqual(['POST /api/v1/publish']);
+  } finally {
+    server.close();
+  }
+});
+
+test('a redirect fails the publish without a retry', async () => {
+  const { deps, posts } = fake([{ status: 302, text: 'moved' }]);
+  const error = await failure(publish(registry, registry, body, contentType, deps));
+  expect(error.message).toBe('302');
+  expect(posts).toHaveLength(1);
+});
+
+test("an answer's text is logged where the runner reads no commands", async () => {
+  const { deps, lines } = fake([
+    { status: 502, text: '::add-mask::published\n::stop-commands::x' },
+    { status: 201, text: 'ok' },
+  ]);
+  await publish(registry, registry, body, contentType, deps);
+  expect(lines[0]).toBe('Attempt 1 got 502; retrying with a new token');
+  expect(lines[1]).toMatch(/^::stop-commands::([0-9a-f-]{36})\n::add-mask::published\n::stop-commands::x\n::\1::$/);
 });

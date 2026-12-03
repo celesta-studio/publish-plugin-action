@@ -65,7 +65,7 @@ If the runner refuses `main.ts`: add `spike/inner/main.js` holding `import './ma
 
 - [ ] **Step 5: Run the `$/` check from a second repository**
 
-With the maintainer's confirmation: create the private repository `celesta-studio/publish-plugin-action-spike`, and allow this repository's actions to be used by the organization's repositories (Settings → Actions → General → Access). Push a branch `spike-branch` here whose `MARKER` is `'branch'`. In the second repository, a workflow with two steps: `uses: celesta-studio/publish-plugin-action/spike@<SHA of spike-branch>` and `uses: celesta-studio/publish-plugin-action/spike@main`.
+With the maintainer's confirmation: create a second, throwaway private repository, and allow this repository's actions to be used by the organization's repositories (Settings → Actions → General → Access). Push a branch `spike-branch` here whose `MARKER` is `'branch'`. In the second repository, a workflow with two steps: `uses: celesta-studio/publish-plugin-action/spike@<SHA of spike-branch>` and `uses: celesta-studio/publish-plugin-action/spike@main`.
 Expected: the first prints `MARKER branch`, the second `MARKER main`. That shows `$/` resolves to this repository at the commit the caller named.
 If the first prints `main`, or either step fails to resolve: **stop**. Report to the maintainer; the spec's fallback (naming the inner action by SHA) is a design change that needs approval.
 

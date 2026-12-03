@@ -43,3 +43,21 @@ test('dry-run is true or false', () => {
   expect(readInputs({ ...required, 'INPUT_DRY-RUN': 'false' }).dryRun).toBe(false);
   expect(() => readInputs({ ...required, 'INPUT_DRY-RUN': 'yes' })).toThrow(/`dry-run` must be true or false/);
 });
+
+test('a trailing slash is not part of the registry or its audience', () => {
+  const inputs = readInputs({ ...required, INPUT_REGISTRY: 'https://r.example//' });
+  expect(inputs.registry).toBe('https://r.example');
+  expect(inputs.audience).toBe('https://r.example');
+});
+
+test.each(['http://127.0.0.1:8787', 'http://localhost:8787', 'http://[::1]:8787', 'https://r.example/base'])('%s is a registry', (registry) => {
+  expect(readInputs({ ...required, INPUT_REGISTRY: registry }).registry).toBe(registry);
+});
+
+test.each(['http://r.example', 'registry.celesta.studio', 'ftp://r.example', 'https://user:pw@r.example', 'https://r.example/?x=1'])(
+  '%s is not a registry',
+  (registry) => {
+    expect(() => readInputs({ ...required, INPUT_REGISTRY: registry })).toThrow(PublishFailure);
+    expect(() => readInputs({ ...required, INPUT_REGISTRY: registry })).toThrow(/`registry`/);
+  },
+);

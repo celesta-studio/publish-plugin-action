@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { PublishFailure, messageOf } from './errors.ts';
@@ -19,9 +19,10 @@ export type Plugin = { id: string; version: string; manifest: Uint8Array; archiv
  * folder's name.
  */
 export function readPlugin(folder: string): Plugin {
-  const names = readdirSync(folder, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.zip'))
-    .map((entry) => entry.name)
+  // Every name ending in .zip is an archive, a link to one included: one
+  // that cannot be read fails below, so no target is left out unnoticed.
+  const names = readdirSync(folder)
+    .filter((name) => name.endsWith('.zip'))
     .toSorted();
   if (names.length === 0) throw new PublishFailure(`${folder} has no archives`);
 
@@ -30,7 +31,12 @@ export function readPlugin(folder: string): Plugin {
   let first = '';
   for (const name of names) {
     const path = join(folder, name);
-    const data = readFileSync(path);
+    let data: Buffer;
+    try {
+      data = readFileSync(path);
+    } catch (error) {
+      throw new PublishFailure(`${path} cannot be read: ${messageOf(error)}`);
+    }
     let inner: Uint8Array | undefined;
     try {
       inner = readZipEntry(data, MANIFEST);
@@ -78,9 +84,9 @@ function manifestIdentity(manifest: Buffer, path: string): { id: string; version
 export function readPlugins(root: string, subjects: ReadonlySet<string>): Plugin[] {
   let folders: string[];
   try {
-    folders = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
+    // statSync follows links, as the attestation's glob does.
+    folders = readdirSync(root)
+      .filter((name) => statSync(join(root, name), { throwIfNoEntry: false })?.isDirectory() === true)
       .toSorted();
   } catch (error) {
     throw new PublishFailure(`the archives folder ${root} cannot be read: ${messageOf(error)}`);

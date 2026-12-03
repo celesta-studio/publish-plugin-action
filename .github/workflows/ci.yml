@@ -45,36 +45,10 @@ jobs:
           attestation: ${{ runner.temp }}/e2e/bundle.json
           dry-run: true
 
-  # The same dry run with a bundle actions/attest-build-provenance made, so
-  # the bundle this action reads is a real one. Not on pull requests: a
-  # fork's run cannot sign.
-  e2e-attested:
-    name: Dry run with a real attestation
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Make a plugin folder
-        run: node test/e2e/make-fixture.ts "$RUNNER_TEMP/e2e" --no-bundle
-      - id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/e2e/archives/*/*.zip
-      - uses: ./publish
-        with:
-          archives: ${{ runner.temp }}/e2e/archives
-          attestation: ${{ steps.attest.outputs.bundle-path }}
-          dry-run: true
-
   # The whole action, from this checkout: it attests, then publishes through
-  # $/publish to a stand-in registry on the runner, with a real OIDC token.
-  # Nothing reaches the real registry.
+  # $/publish to a stand-in registry on the runner, with a real OIDC token
+  # and the real attestation's bundle. Nothing reaches the real registry.
+  # Not on pull requests: a fork's run cannot sign.
   e2e-whole:
     name: The whole action against a stand-in registry
     if: github.event_name != 'pull_request'

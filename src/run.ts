@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { bundleSubjects } from './bundle.ts';
 import { PublishFailure, messageOf } from './errors.ts';
 import type { Inputs } from './inputs.ts';
+import { commandData, commandProperty, oneLine, untrusted } from './log.ts';
 import { multipart, publishParts } from './multipart.ts';
 import { readPlugins } from './plugin.ts';
 import { publish } from './publish.ts';
@@ -35,7 +36,7 @@ export async function run(inputs: Inputs, deps: RunDeps): Promise<number> {
     const { id, version } = plugin;
     const targets = plugin.archives.map((archive) => archive.target);
     const { body, contentType } = multipart(publishParts(plugin, bundle));
-    deps.log(`${id} ${version}: ${targets.join(', ')} (${body.length} bytes)`);
+    deps.log(oneLine(`${id} ${version}: ${targets.join(', ')} (${body.length} bytes)`));
     if (inputs.dryRun) {
       rows.push({ id, version, targets, result: 'dry run, not sent', body: '' });
       continue;
@@ -43,23 +44,24 @@ export async function run(inputs: Inputs, deps: RunDeps): Promise<number> {
     try {
       const { result, text } = await publish(inputs.registry, inputs.audience, body, contentType, deps);
       if (result === 'exists') {
-        deps.log(`::notice title=${id} ${version}::already in the registry (409 version_exists), skipped`);
+        deps.log(`::notice title=${commandProperty(`${id} ${version}`)}::already in the registry (409 version_exists), skipped`);
         rows.push({ id, version, targets, result: 'already published (409), skipped', body: '' });
       } else {
-        deps.log(text);
+        if (text !== '') deps.log(untrusted(text));
         rows.push({ id, version, targets, result: 'published', body: text });
       }
     } catch (error) {
       if (!(error instanceof PublishFailure)) throw error;
-      deps.log(`::error title=${id} ${version} was not published::${error.message}`);
-      if (error.body !== '') deps.log(error.body);
+      deps.log(`::error title=${commandProperty(`${id} ${version} was not published`)}::${commandData(error.message)}`);
+      if (error.body !== '') deps.log(untrusted(error.body));
       rows.push({ id, version, targets, result: `failed: ${error.message}`, body: error.body });
       failed = true;
     }
   }
 
   const text = summary(rows);
-  deps.log(text);
+  // The table holds the registry's answers, so the runner must read no command in it.
+  deps.log(untrusted(text));
   if (deps.summaryFile) appendFileSync(deps.summaryFile, text);
   return failed ? 1 : 0;
 }

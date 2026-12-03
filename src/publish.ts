@@ -1,4 +1,5 @@
 import { PublishFailure, messageOf } from './errors.ts';
+import { untrusted } from './log.ts';
 import type { Body } from './multipart.ts';
 
 /** The registry's answer; `status` is undefined when none came, and `text` then says why. */
@@ -28,6 +29,9 @@ export async function send(url: string, token: string, body: Body, contentType: 
       // A body of bytes is sent whole, with the Content-Length the registry requires.
       body,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': contentType, 'User-Agent': USER_AGENT },
+      // A redirect is an answer like any other refusal: following one would
+      // send the token on, or turn the POST into a GET whose 200 is no publish.
+      redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     return { status: response.status, text: await response.text() };
@@ -74,7 +78,8 @@ export async function publish(
     }
     const answered = status === undefined ? 'no answer' : String(status);
     if ((status === undefined || RETRY_STATUSES.has(status)) && attempt < ATTEMPTS) {
-      deps.log(`Attempt ${attempt} got ${answered}: ${text}; retrying with a new token`);
+      deps.log(`Attempt ${attempt} got ${answered}; retrying with a new token`);
+      if (text !== '') deps.log(untrusted(text));
       await deps.sleep(10_000 * attempt);
       continue;
     }

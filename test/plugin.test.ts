@@ -1,3 +1,4 @@
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, expect, test } from 'vitest';
@@ -104,4 +105,20 @@ test('an archive the bundle does not name is refused', () => {
 test('every plugin is checked before any is returned', () => {
   const root = writeTree({ 'a/any.zip': archive('a'), 'b/any.zip': archive('b') });
   expect(() => readPlugins(root, subjectsOf(archive('a')))).toThrow(/b.any\.zip/);
+});
+
+test('a plugin folder and an archive may be symbolic links', () => {
+  const root = writeTree({ 'real/demo/linux-x86_64.zip': archive('demo'), 'real/any-file.zip': archive('demo'), 'archives/keep': '' });
+  symlinkSync(join(root, 'real', 'demo'), join(root, 'archives', 'demo'), 'dir');
+  symlinkSync(join(root, 'real', 'any-file.zip'), join(root, 'real', 'demo', 'any.zip'), 'file');
+  const plugins = readPlugins(join(root, 'archives'), subjectsOf(archive('demo')));
+  expect(plugins.map((p) => p.id)).toEqual(['demo']);
+  expect(plugins[0]?.archives.map((a) => a.target)).toEqual(['any', 'linux-x86_64']);
+});
+
+test('a link that leads nowhere is refused, not skipped', () => {
+  const root = writeTree({ 'demo/linux-x86_64.zip': archive('demo') });
+  symlinkSync(join(root, 'missing.zip'), join(root, 'demo', 'any.zip'), 'file');
+  expect(() => readPlugin(join(root, 'demo'))).toThrow(PublishFailure);
+  expect(() => readPlugin(join(root, 'demo'))).toThrow(/any\.zip cannot be read/);
 });

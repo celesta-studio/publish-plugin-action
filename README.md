@@ -16,7 +16,7 @@ secrets to store.
   will publish each plugin id (`<publisher>.<name>`). The registry accepts a
   publish only from a workflow registered for that id.
 - **The repository must be public.** The registry requires an attestation of
-  every archive, and GitHub makes attestations for public repositories.
+  every archive, and takes attestations only from public repositories.
 - **Not from pull requests.** The registry refuses runs triggered by
   `pull_request` and `pull_request_target`.
 
@@ -81,8 +81,11 @@ happened:
 - **failed**: with the registry's answer. The other plugins are still
   tried, and the step fails at the end.
 
-A request that gets no answer, or 502, 503 or 504, is sent again, up to
-three times, each with a new token (the registry accepts a token once).
+A request that gets no answer within 5 minutes, or gets 502, 503 or 504, is
+sent again, up to three attempts in all, each with a new token (the registry
+accepts a token once). A redirect is not followed; it fails the plugin.
+
+`registry` must be an `https` URL.
 
 ## Making the attestation yourself
 
@@ -116,7 +119,9 @@ registry compares its workflow, commit and run with the token's.
 - A runner with Node.js 24 for actions and the `$/` self repository
   reference: GitHub-hosted runners, or a self-hosted runner 2.336.0 or
   newer. GitHub Enterprise Server is not supported.
-- Linux, macOS and Windows runners all work.
+- The `publish` action is tested on Linux, macOS and Windows runners. The
+  whole action, with its attestation step, is tested on Linux, where a
+  publish job usually runs.
 
 ## Pinning
 
