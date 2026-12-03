@@ -194,6 +194,21 @@ how long `fetch` waits for response headers.
 
 ## Running `.ts` as the action's `main`
 
+**Result (2026-12-03):** both checks passed, so the design stands as
+written.
+
+- `main: main.ts` runs on `ubuntu-latest`, `macos-latest` and
+  `windows-latest`. Each ran Node.js v24.22.1 with no extra flags
+  (`process.execArgv` is empty) and printed no experimental warning. No
+  `main.js` shim is needed.
+- A composite action's `uses: $/spike/inner`, called from another
+  repository at a branch's commit and at `main`, ran that commit's code each
+  time. The inner action is `uses: $/publish`.
+- The repository became public before the spike, so the constraint about
+  attestations in a private repository no longer applies: CI can attest.
+
+What was checked, as planned:
+
 GitHub's documentation does not say whether `runs.main` may name a `.ts`
 file. **The first task of the plan is a spike** in this repository: a
 workflow that runs the publish action in a dry run on Linux, macOS and

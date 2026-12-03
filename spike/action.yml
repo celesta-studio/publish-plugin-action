@@ -1,6 +1,0 @@
-name: Spike
-description: Calls the inner action through the self repository reference
-runs:
-  using: composite
-  steps:
-    - uses: $/spike/inner
