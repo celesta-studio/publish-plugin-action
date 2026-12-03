@@ -187,10 +187,14 @@ to Vitest case by case.
    registry's answer in a `<details>` block for published and failed ones.
 
 The OIDC token is masked with `::add-mask::` before anything else can log
-it. The sender is global `fetch` with the body as bytes (which sets
-`Content-Length`) and a 5 minute timeout (`AbortSignal.timeout`); a timeout
-counts as no answer. The script waited 10 minutes; 5 is enough, and is also
-how long `fetch` waits for response headers.
+it. The sender is `node:https` with the body as bytes, its `Content-Length`
+stated, and an 8 minute timeout for the whole answer; a timeout counts as no
+answer, and a redirect is an answer that is not followed. The registry
+answers within about 5 minutes, with a 503 when its checks of the archives
+take longer, so the action waits longer than that: giving up first would
+leave the request's outcome unknown. Global `fetch` waits 5 minutes at most
+for an answer's headers, which is why it is not used (changed after the
+whole-branch review; the first design had `fetch` and 5 minutes).
 
 ## Running `.ts` as the action's `main`
 

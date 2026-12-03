@@ -81,7 +81,7 @@ happened:
 - **failed**: with the registry's answer. The other plugins are still
   tried, and the step fails at the end.
 
-A request that gets no answer within 5 minutes, or gets 502, 503 or 504, is
+A request that gets no answer within 8 minutes, or gets 502, 503 or 504, is
 sent again, up to three attempts in all, each with a new token (the registry
 accepts a token once). A redirect is not followed; it fails the plugin.
 

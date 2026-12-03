@@ -1,3 +1,6 @@
+import http from 'node:http';
+import https from 'node:https';
+
 import { PublishFailure, messageOf } from './errors.ts';
 import { untrusted } from './log.ts';
 import type { Body } from './multipart.ts';
@@ -15,29 +18,61 @@ export type Deps = {
 };
 
 const ATTEMPTS = 3;
-// Answers that mean the request did not reach the registry's own code, so
-// sending it again cannot meet a version an earlier attempt reserved.
+// Answers after which the registry holds nothing of the request, so sending
+// it again cannot meet a version an earlier attempt reserved.
 const RETRY_STATUSES = new Set([502, 503, 504]);
-const TIMEOUT_MS = 5 * 60_000;
+// The registry answers within about 5 minutes: it checks the archives before
+// it answers, and gives that up with a 503 by then. Waiting longer than it
+// does lets that 503 arrive, where giving up first would leave the request's
+// outcome unknown. Global `fetch` cannot wait this long for an answer's
+// headers, hence node:https.
+const TIMEOUT_MS = 8 * 60_000;
 const USER_AGENT = 'celesta-publish-plugin-action';
 
-/** POST `body` to `url`. Never rejects: a request that fails or times out is an answer without a status. */
-export async function send(url: string, token: string, body: Body, contentType: string, fetcher: typeof fetch = fetch): Promise<Answer> {
-  try {
-    const response = await fetcher(url, {
-      method: 'POST',
-      // A body of bytes is sent whole, with the Content-Length the registry requires.
-      body,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': contentType, 'User-Agent': USER_AGENT },
-      // A redirect is an answer like any other refusal: following one would
-      // send the token on, or turn the POST into a GET whose 200 is no publish.
-      redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+/**
+ * POST `body` to `url`, and wait `timeoutMs` at most for the whole answer.
+ * Never rejects: a request that fails or runs out of time is an answer
+ * without a status. A redirect is an answer like any other, and is not
+ * followed: that would send the token on, or turn the POST into a GET whose
+ * 200 is no publish.
+ */
+export function send(url: string, token: string, body: Body, contentType: string, timeoutMs: number = TIMEOUT_MS): Promise<Answer> {
+  return new Promise((resolve) => {
+    const none = (why: unknown): void => resolve({ status: undefined, text: messageOf(why) });
+    let post: typeof https.request;
+    try {
+      const { protocol } = new URL(url);
+      if (protocol !== 'https:' && protocol !== 'http:') throw new Error(`${url} is neither an https nor an http URL`);
+      post = protocol === 'https:' ? https.request : http.request;
+    } catch (error) {
+      none(error);
+      return;
+    }
+    const request = post(
+      url,
+      {
+        method: 'POST',
+        // The body is whole, so its length is stated, which the registry requires.
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': contentType,
+          'Content-Length': body.length,
+          'User-Agent': USER_AGENT,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+        response.on('error', none);
+      },
+    );
+    request.on('error', (error) => {
+      none(error.name === 'TimeoutError' || error.name === 'AbortError' ? new Error(`no answer within ${timeoutMs / 1000} s`) : error);
     });
-    return { status: response.status, text: await response.text() };
-  } catch (error) {
-    return { status: undefined, text: messageOf(error) };
-  }
+    request.end(body);
+  });
 }
 
 /** The `error` code of the registry's JSON answer, if it is one. */

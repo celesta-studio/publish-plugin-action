@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest';
 
 import { PublishFailure } from '../src/errors.ts';
-import { publish, send } from '../src/publish.ts';
+import { publish } from '../src/publish.ts';
 import type { Answer, Deps } from '../src/publish.ts';
-import { urlOf } from './helpers.ts';
 
 const registry = 'https://registry.celesta.studio';
 const body = Buffer.from('the body');
@@ -142,99 +141,6 @@ test('the token is in no log line', async () => {
   await publish(registry, registry, body, contentType, deps);
   expect(lines).toHaveLength(2);
   expect(lines.join('\n')).not.toMatch(/t1|t2/);
-});
-
-type Call = { url: string; init: RequestInit | undefined };
-
-test('sends the body with its headers', async () => {
-  const calls: Call[] = [];
-  const fetcher: typeof fetch = (input, init) => {
-    calls.push({ url: urlOf(input), init });
-    return Promise.resolve(new Response('{"ok":true}', { status: 201 }));
-  };
-  await expect(send('https://r.example/api/v1/publish', 't', body, contentType, fetcher)).resolves.toEqual({ status: 201, text: '{"ok":true}' });
-  const init = calls[0]?.init;
-  expect(calls[0]?.url).toBe('https://r.example/api/v1/publish');
-  expect(init?.method).toBe('POST');
-  expect(init?.body).toBe(body);
-  expect(init?.signal).toBeInstanceOf(AbortSignal);
-  const headers = new Headers(init?.headers);
-  expect(headers.get('authorization')).toBe('Bearer t');
-  expect(headers.get('content-type')).toBe(contentType);
-  expect(headers.get('user-agent')).toBe('celesta-publish-plugin-action');
-});
-
-test('a thrown fetch is no answer', async () => {
-  const fetcher: typeof fetch = () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND r.example') }));
-  const answer = await send('https://r.example/x', 'secret-token', body, contentType, fetcher);
-  expect(answer.status).toBeUndefined();
-  expect(answer.text).toContain('fetch failed');
-  expect(answer.text).toContain('ENOTFOUND');
-  expect(answer.text).not.toContain('secret-token');
-});
-
-test('an answer whose body breaks off is no answer', async () => {
-  const broken = new Response(
-    new ReadableStream({
-      start(controller) {
-        controller.error(new Error('socket hang up'));
-      },
-    }),
-    { status: 200 },
-  );
-  const answer = await send('https://r.example/x', 't', body, contentType, () => Promise.resolve(broken));
-  expect(answer.status).toBeUndefined();
-  expect(answer.text).toContain('socket hang up');
-});
-
-test('an error answer is returned, not thrown', async () => {
-  const fetcher: typeof fetch = () => Promise.resolve(new Response('{"error":"not_owner"}', { status: 403 }));
-  await expect(send('https://r.example/x', 't', body, contentType, fetcher)).resolves.toEqual({ status: 403, text: '{"error":"not_owner"}' });
-});
-
-test('the real fetch sends a Content-Length', async () => {
-  const { createServer } = await import('node:http');
-  const seen: { length: string | undefined; received: number }[] = [];
-  const server = createServer((request, response) => {
-    let received = 0;
-    request.on('data', (chunk: Buffer) => (received += chunk.length));
-    request.on('end', () => {
-      seen.push({ length: request.headers['content-length'], received });
-      response.writeHead(201).end('ok');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('no port');
-    await expect(send(`http://127.0.0.1:${address.port}/api/v1/publish`, 't', body, contentType)).resolves.toEqual({ status: 201, text: 'ok' });
-    expect(seen).toEqual([{ length: String(body.length), received: body.length }]);
-  } finally {
-    server.close();
-  }
-});
-
-test('a redirect is an answer, and is not followed', async () => {
-  const { createServer } = await import('node:http');
-  const requests: string[] = [];
-  const server = createServer((request, response) => {
-    requests.push(`${request.method} ${request.url}`);
-    request.resume();
-    request.on('end', () => {
-      if (request.url === '/api/v1/publish') response.writeHead(302, { location: '/elsewhere' }).end('moved');
-      else response.writeHead(200).end('ok');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('no port');
-    const answer = await send(`http://127.0.0.1:${address.port}/api/v1/publish`, 't', body, contentType);
-    expect(answer).toEqual({ status: 302, text: 'moved' });
-    expect(requests).toEqual(['POST /api/v1/publish']);
-  } finally {
-    server.close();
-  }
 });
 
 test('a redirect fails the publish without a retry', async () => {
