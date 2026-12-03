@@ -1,5 +1,41 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
+
+export function sha256(data: Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** A Sigstore bundle, as far as this action reads one: an in-toto statement naming `digests`. */
+export function makeBundle(digests: string[]): Uint8Array {
+  const statement = {
+    _type: 'https://in-toto.io/Statement/v1',
+    subject: digests.map((digest, index) => ({ name: `subject-${index}`, digest: { sha256: digest } })),
+    predicateType: 'https://slsa.dev/provenance/v1',
+  };
+  const payload = Buffer.from(JSON.stringify(statement)).toString('base64');
+  return Buffer.from(JSON.stringify({ dsseEnvelope: { payload, payloadType: 'application/vnd.in-toto+json' } }));
+}
+
+const trees: string[] = [];
+
+/** A new temporary directory holding `files` (by relative path); `removeTrees` deletes it. */
+export function writeTree(files: Record<string, string | Uint8Array>): string {
+  const root = mkdtempSync(join(tmpdir(), 'publish-plugin-action-'));
+  trees.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+/** Deletes every directory `writeTree` made; call it in `afterEach`. */
+export function removeTrees(): void {
+  for (const root of trees.splice(0)) rmSync(root, { recursive: true, force: true });
+}
 
 /** A file of `test/fixtures`. */
 export function fixture(name: string): Uint8Array {
